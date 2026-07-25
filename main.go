@@ -11,6 +11,8 @@ import (
 	"strings"
 	"text/template"
 
+	_ "modernc.org/sqlite"
+
 	"github.com/gocolly/colly/v2"
 )
 
@@ -43,7 +45,7 @@ const (
 func main() {
 	var err error
 
-	db, err = sql.Open("sqlite3", "./chat_history.db")
+	db, err = sql.Open("sqlite", "./chat_history.db")
 
 	if err != nil {
 		log.Fatal(err)
@@ -142,11 +144,12 @@ func queryGroq(messages []GroqMessage) string {
 		return "Configuration error: Missing Groq API Key."
 	}
 
-	url := "https://groq.com"
+	// Corrected endpoint with the structural trailing slash
+	url := "https://api.groq.com/openai/v1/chat/completions"
 
 	reqData := GroqRequest{
-		Model:    "llama3-8b-8192",
-		Messages: messages, // Sending the full structured array
+		Model:    "llama-3.1-8b-instant",
+		Messages: messages,
 	}
 
 	reqBody, _ := json.Marshal(reqData)
@@ -162,24 +165,27 @@ func queryGroq(messages []GroqMessage) string {
 	defer resp.Body.Close()
 
 	var groqResp GroqResponse
-	json.NewDecoder(resp.Body).Decode(&groqResp)
+	err = json.NewDecoder(resp.Body).Decode(&groqResp)
+	if err != nil {
+		return "Error parsing JSON data package payload from server."
+	}
 
 	if len(groqResp.Choices) > 0 {
 		return groqResp.Choices[0].Message.Content
 	}
-	return "AI was unable to generate a response."
 
+	return "AI was unable to generate a response."
 }
 
 func determineUserIntent(usermsg string) string {
 	intentAnalyserPrompt := fmt.Sprintf(`Your task is to analyze the intent of user request.You have to reply with one word among the mentioned intents below.
-     -> If user want to search or asking for the details of a specifi movie,consider it as  : MOVIE_SCRAPE
+	 -> If user want to search or asking for the details of a specifi movie,consider it as  : MOVIE_SCRAPE
 	 -> If user asks for new ott releases,or asking for suggestion to watch/binge,consider it as : OTT_RELEASES
 	 -> If user asks that to which movie this song/dialouge belongs to,consider it as : GENERAL
 
 	 User query as : "%s"
 	 Answer:
-	
+
 	`, usermsg)
 
 	groqre := []GroqMessage{
